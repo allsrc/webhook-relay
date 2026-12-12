@@ -112,3 +112,25 @@ def test_shared_callback_rejects_unsigned_or_ambiguous_apps(second_secret):
     cfg = Config(providers=(Provider("first", "/whatsapp", "vt1", "same"), Provider("second", "/whatsapp", "vt2", second_secret)))
     with pytest.raises(ValueError, match="distinct, nonempty"):
         create_app(cfg, Store(":memory:"))
+
+
+def account_event(waba="900"):
+    change = {"field": "message_template_status_update", "value": {"event": "APPROVED", "message_template_name": "t"}}
+    return json.dumps({"object": "whatsapp_business_account", "entry": [{"id": waba, "changes": [change]}]}).encode()
+
+
+def test_events_without_a_phone_number_follow_the_account():
+    # a route for number 111 and account 900, one for number 222 only, one with no filter
+    c, _, _ = setup(
+        [
+            Route("a", "http://a", phone_number_ids=frozenset({"111"}), waba_ids=frozenset({"900"})),
+            Route("b", "http://b", phone_number_ids=frozenset({"222"})),
+            Route("all", "http://all"),
+        ],
+        lambda r: httpx.Response(200),
+    )
+    post = lambda body: c.post("/whatsapp", content=body, headers={"x-hub-signature-256": sig(body)}).json()
+    assert post(account_event("900")) == {"queued": 2}  # a (its account) and the unfiltered route, not b
+    assert post(account_event("901")) == {"queued": 1}  # another account: only the unfiltered route
+    assert post(payload("111")) == {"queued": 2}  # a message for 111: a and the unfiltered route
+    assert post(payload("333")) == {"queued": 1}  # a number nobody listed: only the unfiltered route

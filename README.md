@@ -60,7 +60,9 @@ Logging: the container runs uvicorn with `--no-access-log`, because webhook veri
 ## Delivery model
 
 **Routing.** Each accepted event is queued once per matching route (`match.phone_number_id`, or all events when
-omitted). Success means any 2xx. A primary route makes up to 8 attempts (backoff 2 s, 10 s, 30 s, 2 min, 5 min,
+omitted). Events that carry no phone number id (template status, quality and category, account review and alerts, number
+name and quality) are matched by the sending account: `match.waba_id` lists WhatsApp Business Account ids (`entry[].id`).
+A route with either filter gets a message for its listed numbers and an account-level event for its listed accounts. Success means any 2xx. A primary route makes up to 8 attempts (backoff 2 s, 10 s, 30 s, 2 min, 5 min,
 15 min, 30 min, 1 h); a mirror makes 3. A row that runs out of attempts is `dead`, logged, and kept for `retain_hours`.
 
 **Concurrency.** A dispatcher claims due rows and hands them to a worker pool owned by each route

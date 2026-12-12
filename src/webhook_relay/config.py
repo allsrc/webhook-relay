@@ -9,7 +9,10 @@ class Route:
     name: str
     url: str
     mode: str = "primary"  # primary | mirror (sent as X-Relay-Mode so receivers can stay observe-only)
-    phone_number_ids: frozenset[str] = frozenset()  # empty = all events
+    phone_number_ids: frozenset[str] = frozenset()  # empty (with no waba_ids) = all events
+    # WhatsApp Business Account ids (`entry[].id`). Events that carry no phone number id (template status, quality and
+    # category, account review, alerts, number name and quality) are matched by the account that sent them.
+    waba_ids: frozenset[str] = frozenset()
     # Optional per-route tuning; None = default for the mode (see delivery.RouteSettings).
     connect_timeout: float | None = None  # seconds to establish the TCP connection
     timeout: float | None = None  # seconds for each write / read of the response headers
@@ -73,6 +76,7 @@ def load(path: str) -> Config:
                 url=r["url"],
                 mode=r.get("mode", "primary"),
                 phone_number_ids=frozenset(str(x) for x in (r.get("match", {}) or {}).get("phone_number_id", [])),
+                waba_ids=frozenset(str(x) for x in (r.get("match", {}) or {}).get("waba_id", [])),
                 connect_timeout=_opt(r, "connect_timeout", float),
                 timeout=_opt(r, "timeout", float),
                 workers=_opt(r, "workers", int),

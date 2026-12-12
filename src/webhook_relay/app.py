@@ -34,6 +34,28 @@ def phone_number_ids(body: bytes) -> set[str]:
         return set()
 
 
+def unscoped_waba_ids(body: bytes) -> set[str]:
+    """Accounts (`entry[].id`) that sent a change with no phone number id: template, account and number-level events."""
+    try:
+        data = json.loads(body)
+        return {
+            str(e["id"])
+            for e in data.get("entry", [])
+            if "id" in e
+            for c in e.get("changes", [])
+            if "phone_number_id" not in (c.get("value") or {}).get("metadata", {})
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
+def route_matches(route, phone_ids: set[str], wabas: set[str]) -> bool:
+    """No filters: every event. Otherwise a listed phone number, or a listed account for an event with no phone number."""
+    if not route.phone_number_ids and not route.waba_ids:
+        return True
+    return bool(route.phone_number_ids & phone_ids) or bool(route.waba_ids & wabas)
+
+
 def sender_lane(body: bytes) -> str:
     """The WhatsApp contact(s) an event concerns; events for one sender are delivered in order."""
     try:
@@ -115,11 +137,12 @@ def create_app(config: Config, store: QueueStore | None = None, deliverer: Deliv
             if p is None:
                 raise HTTPException(401, "bad signature")
             ids = phone_number_ids(body)
+            wabas = unscoped_waba_ids(body)
             sender = sender_lane(body)
             headers = forwarded_headers(request.headers)
             queued = 0
             for r in p.routes:
-                if r.phone_number_ids and not (r.phone_number_ids & ids):
+                if not route_matches(r, ids, wabas):
                     continue
                 store.enqueue(p.name, r.name, r.url, r.mode, body, headers, sender=sender)
                 queued += 1
